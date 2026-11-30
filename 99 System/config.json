@@ -1,6 +1,6 @@
 {
   "protected": [],
   "wip_limit": null,
-  "format_check": false,
+  "format_check": true,
   "title_heading": true
 }

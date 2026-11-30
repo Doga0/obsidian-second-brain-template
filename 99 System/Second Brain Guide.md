@@ -94,7 +94,7 @@ The vault has two areas with different layouts; the shared system sits at the ro
 - [[Home]]: tables for pending decisions, active projects, AI queue, Inbox, analyses, knowledge.
 - Natural language: `/sb-ask <question>` in Claude Code, with cited answers. It goes as far as the search confidence needs: one search on a strong match, one more search with other words when it is weak, and "not in the vault" when nothing fits. `--quick` (~12 KB of reading) / default (~48 KB) / `--deep` (~128 KB). [[Index]] is a one-line catalog of every note (the AI reads it only for vault-wide surveys).
 - **The AI's context, step by step:** the AI does not start every task by reading the whole Index; it goes from small to large:
-  - **L0, vault overview (~2.5 KB):** active projects (goal, task count, last change), in-progress and overdue tasks, what is waiting. In Claude Code it arrives at the start of every session through the SessionStart hook in `.claude/settings.json`; in Codex or by hand `vault_tool.py pack`; over MCP `vault_context`.
+  - **L0, vault overview (~2.5 KB):** active projects (goal, task count, last change), in-progress and overdue tasks, what is waiting. Claude Code loads it through `.claude/settings.json` and local Codex through `.codex/config.toml` SessionStart hooks; without hooks run `vault_tool.py pack`; over MCP call `vault_context`.
   - **L1, project pack (~7 KB):** `vault_tool.py pack --project <Hub>`: the hub's goal/status/open questions/next steps, decisions (with status, invalid ones listed apart), board, recent Log entries, recently changed notes, project notes. If it exceeds the budget, the least important parts are left out and named (`--budget N`).
   - **Project memory:** each project folder holds `Memory - <Project>.md` (`type: memory`): **Pinned** (temporary context a long piece of work must not lose; dated, deleted when done; shown in L0 in every session; lint flags pins older than 14 days), **Sessions** (handoff notes: done · tried, did not work · where we left off · next step), **Dead ends** (approaches that did not work, and why). Decisions, the board and open questions are not repeated there. At the end of a piece of work, `/sb-brief <Project> --handoff`: the AI gathers what changed since the last session with `vault_tool.py memory <Project> --since`, combines it with the conversation, proposes a handoff note and writes it once you approve. In a new session the L1 pack includes the memory (pins, last 2 sessions, dead ends) and a "N notes changed since the memory" warning. Create one with `vault_tool.py memory <Project> --init` (over MCP: `vault_create_note`, template `Project Memory`).
   - **L2–L3:** `search` for the relevant sections, then only those lines; `timeline` for change over time.
@@ -246,11 +246,11 @@ Notes age, but a note nobody looked at for a while is not wrong for that reason.
 6. Monthly: `/sb-lint --deep` (contradictions, outdated claims) and `/sb-emerge`.
 
 ## Format check
-Settings in `99 System/config.json` (both off by default):
+Settings in `99 System/config.json` (both enabled in this template):
 - `title_heading` (default `true`) — set it to `false` if you use Obsidian's inline title: the file name is then the title, and the board, MCP, import and your templates stop writing a `# Title` line that repeats it.
-- `format_check` (default `false`) — when `true`, these problems are caught: BOM, mixed line endings, unclosed or malformed frontmatter, duplicate frontmatter keys, unclosed code blocks, an H1 repeating the file name, template sections added twice. Headings inside pasted raw text are not judged.
+- `format_check` (enabled in this template) — when `true`, these problems are caught: BOM, mixed line endings, unclosed or malformed frontmatter, duplicate frontmatter keys, unclosed code blocks, an H1 repeating the file name, template sections added twice. Headings inside pasted raw text are not judged.
   - The MCP tools refuse writes that would **introduce** one of these problems.
-  - In Claude Code a hook in `.claude/settings.json` checks every Edit/Write against the file's last git version and tells the agent about new problems.
+  - Claude Code checks Edit/Write with a hook in `.claude/settings.json`; Codex checks apply_patch with `.codex/config.toml`. For other writes run `vault_tool.py fmtcheck <path>`.
   - `vault_tool.py lint` reports a "Format problems" category; `vault_tool.py fmtcheck --fix [--dry-run]` applies the safe fixes (line endings, BOM, repeated title).
 
 ## Keeping it healthy long-term

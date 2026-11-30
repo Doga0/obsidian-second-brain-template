@@ -1,4 +1,24 @@
-# Loaded by Codex when this vault is trusted.
+# Codex loads this project configuration when the vault is trusted.
+[features]
+hooks = true
+
 [mcp_servers.second-brain]
 command = "python"
 args = ["-X", "utf8", "99 System/scripts/vault_mcp.py"]
+
+[[hooks.SessionStart]]
+matcher = "^(startup|resume|clear|compact)$"
+
+[[hooks.SessionStart.hooks]]
+type = "command"
+command = 'python -X utf8 "99 System/scripts/vault_tool.py" pack --hook'
+timeout = 20
+additionalContextLimit = 4000
+
+[[hooks.PostToolUse]]
+matcher = "^apply_patch$"
+
+[[hooks.PostToolUse.hooks]]
+type = "command"
+command = 'python -X utf8 ".codex/hooks/format_check.py"'
+timeout = 30

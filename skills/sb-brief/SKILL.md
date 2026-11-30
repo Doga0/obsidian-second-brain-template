@@ -23,7 +23,7 @@ When work on a project ends (when the user asks, or after you suggest it and the
 2. `vault_tool.py memory <hub> --since`: Log entries, changed notes, task moves and stale pins since the last session.
 3. Combine that with what was discussed in this session and draft an entry (about 10 lines max) at the **end** of `## Sessions`:
    ```
-   ### YYYY-MM-DD — <short title> (Claude)
+   ### YYYY-MM-DD — <short title> (<writer: Claude or Codex>)
    - Done: … (with [[note]] citations)
    - Tried, did not work: … (leave the line out if nothing)
    - Where we left off: …

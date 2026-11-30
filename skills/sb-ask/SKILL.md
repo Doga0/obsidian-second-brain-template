@@ -4,7 +4,7 @@ description: "Second Brain — Answer a question from the vault's notes with cit
 ---
 # /sb-ask
 
-1. Context: use the L0 context from the session start (Claude Code adds it with a hook; otherwise run `vault_tool.py pack`). If the question is about a project, get that project's pack with `vault_tool.py pack --project <hub>` (goal, status, decisions, board, recent changes). Read `99 System/Index.md` only when the question spans the whole vault or search finds nothing.
+1. Context: use the L0 context from the session start (Claude Code and local Codex add it with hooks; otherwise run `vault_tool.py pack`). If the question is about a project, get that project's pack with `vault_tool.py pack --project <hub>` (goal, status, decisions, board, recent changes). Read `99 System/Index.md` only when the question spans the whole vault or search finds nothing.
 2. **Depth and read budget.** Pick by the question; follow `--quick` / `--deep` if the user gave one:
    - **Quick** (one fact, one project: "what did we decide on X"): about 12 KB of reading in total.
    - **Standard** (default): about 48 KB.

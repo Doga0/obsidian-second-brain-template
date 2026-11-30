@@ -1,6 +1,6 @@
 ---
 name: sb-ask
-description: "Second Brain — Answer a question from the vault's notes with citations; separate what the notes say from the AI's own inference and point out gaps. Optionally save the answer as an analysis note. Use when the user runs /sb-ask or asks \"according to my notes…?\" or \"where did I leave X?\"."
+description: "Second Brain — Answer questions from vault notes with citations; adapt search to result confidence and choose a quick or deep reading budget. Separate vault evidence from Codex inference. Use for /sb-ask or questions like 'according to my notes?'."
 ---
 
 # sb-ask

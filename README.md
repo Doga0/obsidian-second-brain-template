@@ -123,7 +123,7 @@ The core **Slash commands** plugin is also on: type `/` at the start of a line t
 ## AI commands (Claude Code and Codex skills)
 Open the vault in Claude Code and type `/sb-`, or in Codex invoke `$sb-ask` or describe the task naturally. The 17 shared workflows live in `skills/sb-*/SKILL.md`; `.claude/skills/` and `.agents/skills/` contain product entrypoints. The rules they all follow are in [`CLAUDE.md`](CLAUDE.md), with Codex guidance in [`AGENTS.md`](AGENTS.md) (propose before writing, never edit raw sources, keep the areas apart, never touch protected folders, log every write). Most take `--scope personal|work|all`.
 
-In Claude Code a session-start hook (`.claude/settings.json`) adds a short overview of the vault (active projects, in-progress and overdue tasks, pinned context; about 2.5 KB) to every new session, so the commands rarely need the full index. Codex and MCP clients get the same overview with `vault_tool.py pack` / `vault_context`.
+Claude Code (`.claude/settings.json`) and local Codex (`.codex/config.toml`) load a short vault overview (about 2.5 KB) at session start. If hooks are inactive, use `vault_tool.py pack`; MCP clients can call `vault_context`. Codex also checks Markdown notes edited with apply_patch; for other edits run `vault_tool.py fmtcheck <path>`. Review and trust the new project hooks in a new Codex chat.
 
 | Command | Arguments | What it does |
 |---|---|---|
@@ -204,7 +204,7 @@ Edit tools also take `expected_sha` and `dry_run` (and `allow_cross_area` where 
 
 ## Privacy
 - Your notes stay local; nothing in the template sends data anywhere.
-- AI skills run only when you invoke them in Claude Code or Codex; the MCP server runs only when an MCP client you configured starts it. The Claude Code session-start hook only reads the vault locally and adds a short overview to your own session.
+- AI skills run only when you invoke them in Claude Code or Codex; the MCP server runs only when an MCP client you configured starts it. Claude Code and local Codex session-start hooks only read the vault locally and add a short overview to your own session.
 - Work and personal notes live in separate areas; commands only mix them when you ask for both.
 - List private folders under `"protected"` in `99 System/config.json` to exclude them from every command and the board.
 - If you keep your vault in Git, use a **private** repository.
