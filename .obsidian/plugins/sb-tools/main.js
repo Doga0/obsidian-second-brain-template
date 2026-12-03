@@ -804,6 +804,11 @@ class HomeChild extends MarkdownRenderChild {
       }
     }
     for (const s of this.sections) this['draw_' + s](el, d, scope, goals);
+    // keyboard: rows and cards are focusable and open with Enter
+    el.querySelectorAll('.sbh-att-row, .sbh-task, .sbh-card, .sbh-session').forEach((x) => {
+      x.tabIndex = 0;
+      x.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target === x) x.click(); });
+    });
   }
   draw_actions(el, d, scope) {
     const area = scope || 'personal';
