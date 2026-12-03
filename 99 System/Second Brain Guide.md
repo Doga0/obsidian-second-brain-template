@@ -115,7 +115,7 @@ Trello/Jira-style management through the bundled **Second Brain Board** plugin (
 
 | Where | Shows |
 |---|---|
-| [[Board]] | All tasks (filterable) · projects with progress bars · idea pipeline · decisions · due-date table |
+| [[Board]] | Tabbed workspace (`sb-workspace`): Tasks · Projects · Research · Ideas · Decisions, with counts; shared area, search, project and priority filters; the open tab and filters are remembered. Decisions as a list (awaiting review first) or a board. Calendar and task tables are on the [[Activity]] dashboard |
 | [[Home]] | My focus: overdue, due today, in progress and high-priority cards (up to 6) |
 | Each hub's Tasks section | That project's cards only |
 
@@ -193,7 +193,7 @@ All bundled and enabled. Community plugins come from the official Obsidian plugi
 | **Table of contents** | `/` → *Insert table of contents*; a live block that updates as the note changes | *Automatic Table of Contents* |
 | **LaTeX** | `$x^2$` inline, `$$…$$` block (built-in MathJax). Shortcuts: in math, `//` → `\frac{}{}`, `sr` → `^2`; in text, `mk ` → inline math, `dm ` → block | *Latex Suite* |
 | **Quick menu (navigator)** | `Ctrl/Cmd+O`: find notes, PDFs and files (aliases included). `! title` → task, `+ title` → inbox note, `? title` → idea (each offered for Personal and Work), `>` → commands, `/` → AI commands, `Ctrl/Cmd+Enter` opens in a new tab. The classic Quick switcher moved to `Ctrl/Cmd+Shift+O` | *Second Brain Tools* |
-| **Calendar** | [[Board#Calendar]]: completed, started and due tasks plus decisions in a month view, with an area menu (or `scope: work` in the block) | *Second Brain Tools* (`sb-calendar` block) |
+| **Calendar** | [[Activity#Calendar]]: completed, started and due tasks plus decisions in a month view, with an area menu (or `scope: work` in the block) | *Second Brain Tools* (`sb-calendar` block) |
 | **Activity heatmap** | [[Activity]] dashboard: GitHub-style; tasks + notes + git commits per day, streak stats, area menu; click a day to see its work | *Second Brain Tools* (`sb-heatmap` block) |
 | **Reminders** | Obsidian + system notification for tasks whose `due` is today/tomorrow or past (once a day per task); ⏰ counter in the status bar. Settings (including which area): *Settings → Second Brain Tools* | *Second Brain Tools* |
 | **Folder icons** | Numbered folders come with icons; right-click a folder → *Change icon* | *Iconize* |
