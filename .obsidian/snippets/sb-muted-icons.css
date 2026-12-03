@@ -1,0 +1,26 @@
+/* Second Brain — Muted icons (optional; off by default)
+   Tints only the file-explorer icons by area, at low saturation: Work, Personal
+   and 99 System. Text keeps the theme's own colours; selection, hover and tabs
+   stay native. Colours are mixed from the theme (--color-* with --text-muted),
+   so light/dark mode and other themes adapt.
+   Enable: Settings → Appearance → CSS snippets → sb-muted-icons.
+   Want your own palette? Set the four variables below to fixed colours. */
+
+body {
+  --sb-work: color-mix(in srgb, var(--color-purple) 45%, var(--text-muted));
+  --sb-personal: color-mix(in srgb, var(--color-cyan) 40%, var(--text-muted));
+  --sb-system: var(--text-faint);
+  --sb-active: color-mix(in srgb, var(--interactive-accent) 60%, var(--text-muted));
+}
+
+.nav-folder-title[data-path="Work"], .nav-folder-title[data-path^="Work/"], .nav-file-title[data-path^="Work/"] { --sb-icon-tint: var(--sb-work); }
+.nav-folder-title[data-path="Personal"], .nav-folder-title[data-path^="Personal/"], .nav-file-title[data-path^="Personal/"] { --sb-icon-tint: var(--sb-personal); }
+.nav-folder-title[data-path="99 System"], .nav-folder-title[data-path^="99 System/"], .nav-file-title[data-path^="99 System/"] { --sb-icon-tint: var(--sb-system); }
+
+/* Icons only: Iconize places its SVG in .iconize-icon; text is untouched. */
+.nav-folder-title .iconize-icon, .nav-file-title .iconize-icon {
+  color: var(--sb-icon-tint, var(--text-muted));
+}
+
+/* Selected file: native background, icon in the active colour. */
+.nav-file-title.is-active .iconize-icon { color: var(--sb-active); }

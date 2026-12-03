@@ -120,7 +120,11 @@
 .sbh-nav-item { display: inline-flex; align-items: center; gap: 6px; color: var(--text-muted); text-decoration: none; cursor: pointer; }
 .sbh-nav-item:hover { color: var(--text-accent); }
 .sbh-modal-hint { margin-bottom: 8px; white-space: normal; }
-.markdown-preview-view.sb-home-page .inline-title, .sb-home-page .inline-title { margin-bottom: 0.2em; }
+/* Home page (cssclasses: sb-home-page): dashboard layout. Frontmatter stays in the file; only the
+   Properties panel is hidden here. */
+.sb-home-page { --file-line-width: 100%; }
+.sb-home-page .metadata-container { display: none; }
+.sb-home-page .inline-title { margin-bottom: 0.2em; }
 
 /* ---------- AI command center */
 .sbc-item { display: flex; flex-direction: column; gap: 2px; }

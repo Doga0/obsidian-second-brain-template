@@ -87,3 +87,8 @@
 .sbw-dec-summary { color: var(--text-muted); font-size: var(--font-ui-small); }
 .sbw-dec-group { font-size: var(--font-ui-smaller); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--text-faint); margin-top: 6px; }
 .sbw-dec-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 8px; }
+
+/* Board page (cssclasses: sb-board-page): full width, no Properties panel (frontmatter is kept). */
+.sb-board-page { --file-line-width: 100%; }
+.sb-board-page .metadata-container { display: none; }
+.sb-board-page .inline-title { margin-bottom: 0.2em; }
