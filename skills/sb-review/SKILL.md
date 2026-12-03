@@ -11,7 +11,7 @@ description: "Second Brain — Weekly review. Scans active projects, upcoming an
 5. Write `Personal/70 Analyses/<YYYY-MM-DD> - Weekly Review.md` with separate Personal and Work sections (`type: analysis`, `source: /sb-review`):
    - **Focus this week (max 3)**: with reasons and hub links
    - **Dates**: table (date · what · source · state)
-   - **Pending decisions**: list, plus a reminder that they can be approved by changing `status` in the Home table
+   - **Pending decisions**: list, plus a reminder that they can be approved by changing `status` in the table on the Decisions dashboard (Home → Needs attention)
    - **Board**: done / started / blocked this week, overdue cards, deadlines that have no card (suggest `/sb-task` or `/sb-plan`)
    - **Projects**: 1–2 lines each with status, task progress (done/total) and blockers
    - **Maintenance**: Inbox count, AI queue, seed notes, Health issues

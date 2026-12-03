@@ -51,7 +51,7 @@ const KIND = {
   started: { icon: '▶', label: 'Started' },
   decided: { icon: '⚖', label: 'Decision' },
 };
-const DEFAULTS = { remind: true, systemNotify: true, daysAhead: 1, intervalMin: 30, remindScope: '' };
+const DEFAULTS = { remind: true, systemNotify: true, daysAhead: 1, intervalMin: 30, remindScope: '', homeScope: '' };
 
 // ---------------------------------------------------------------- pure helpers
 const pad = (n) => String(n).padStart(2, '0');
@@ -563,6 +563,335 @@ class SheetView extends FileView {
   }
 }
 
+// ---------------------------------------------------------------- home (action centre)
+/*   ```sb-home
+ *   scope: auto            # auto (remembered tab) | personal | work | all
+ *   sections: actions, attention, focus, projects, resume, nav
+ *   focus-limit: 6
+ *   projects-limit: 6
+ *   resume-limit: 5
+ *   ```
+ * Reads only frontmatter from the metadata cache (plus AI Queue.md and the hubs' Goal line);
+ * no vault_tool call, no LLM. Re-draws (debounced) when notes change.
+ */
+const HOME_SECTIONS = ['actions', 'attention', 'focus', 'projects', 'resume', 'nav'];
+const PRIO = { high: 0, medium: 1, low: 2 };
+const REVIEW_DAYS = { knowledge: 180, resource: 120, org: 180, idea: 120, moc: 180 };
+const PROJECT_ROOT = { personal: 'Personal/20 Projects', work: 'Work/10 Projects' };
+const HOME_NAV = [
+  ['Board', 'Board', 'kanban-square'], ['Projects', '99 System/Views/Projects', 'folder-kanban'],
+  ['Decisions', '99 System/Views/Decisions', 'git-pull-request-arrow'], ['Inbox', '99 System/Views/Inbox', 'inbox'],
+  ['Knowledge', '99 System/Views/Knowledge', 'book-open'], ['Activity', '99 System/Views/Activity', 'activity'],
+  ['AI Center', '99 System/Views/AI Center', 'bot'], ['System', '99 System/Views/System', 'settings'],
+];
+
+function shortDate(s) { const [, m, d] = s.split('-').map(Number); return `${MONTHS[m - 1].slice(0, 3)} ${d}`; }
+function relTime(ms, now = Date.now()) {
+  const min = Math.round((now - ms) / 60000);
+  if (min < 1) return 'just now';
+  if (min < 60) return `${min} min ago`;
+  const h = Math.round(min / 60);
+  if (h < 24) return `${h} h ago`;
+  const d = Math.round(h / 24);
+  if (d === 1) return 'yesterday';
+  if (d < 7) return `${d} days ago`;
+  return shortDate(ymd(new Date(ms)));
+}
+/** Focus order: overdue → due today → in progress → high priority → due within 7 days. */
+function focusRank(task, t) {
+  const days = task.due ? daysBetween(t, task.due) : null;
+  if (days !== null && days < 0) return 0;
+  if (days === 0) return 1;
+  if (task.status === 'doing') return 2;
+  if (task.priority === 'high') return 3;
+  if (days !== null && days <= 7) return 4;
+  return -1;
+}
+function rankFocus(tasks, t, limit) {
+  return tasks.map((x) => Object.assign({ rank: focusRank(x, t) }, x)).filter((x) => x.rank >= 0)
+    .sort((a, b) => a.rank - b.rank || (a.due || '9999').localeCompare(b.due || '9999')
+      || (PRIO[a.priority] ?? 3) - (PRIO[b.priority] ?? 3) || a.title.localeCompare(b.title))
+    .slice(0, limit);
+}
+/** Next step of a project: an in-progress card first, else the most urgent open card. */
+function nextStep(cards) {
+  const open = cards.filter((c) => c.status === 'doing' || c.status === 'todo' || c.status === 'blocked');
+  open.sort((a, b) => (a.status === 'doing' ? 0 : 1) - (b.status === 'doing' ? 0 : 1)
+    || (PRIO[a.priority] ?? 3) - (PRIO[b.priority] ?? 3) || (a.due || '9999').localeCompare(b.due || '9999') || a.ctime - b.ctime);
+  return open[0] || null;
+}
+function plainLine(s) {
+  return String(s || '').replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, '$2').replace(/\[\[([^\]]+)\]\]/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/[*_`>#]/g, '').replace(/\s+/g, ' ').trim();
+}
+function clip(s, n) { return s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s; }
+
+/** One pass over the metadata cache. */
+function collectHome(app, scope, reviewDays) {
+  const t = today(), now = Date.now();
+  const tasks = [], hubs = [], decisions = [], aiNotes = [], inbox = [], stale = [];
+  const byProject = {}, projMtime = {}, folderMtime = {};
+  const inboxRoots = Object.entries(AREAS).filter(([k]) => !scope || k === scope).map(([, a]) => a.inbox + '/');
+  for (const f of app.vault.getMarkdownFiles()) {
+    if (f.path.startsWith(SYSTEM) || isProtected(f.path)) continue;
+    const parent = f.parent ? f.parent.path : '';
+    folderMtime[parent] = Math.max(folderMtime[parent] || 0, f.stat.mtime);
+    if (!inScope(f.path, scope)) continue;
+    if (inboxRoots.some((r) => f.path.startsWith(r)) && !/^README/i.test(f.basename)) inbox.push(f);
+    const fm = (app.metadataCache.getFileCache(f) || {}).frontmatter;
+    if (!fm) continue;
+    const type = String(fm.type || ''), status = String(fm.status || '');
+    const project = linkName(fm.project);
+    if (project) projMtime[project] = Math.max(projMtime[project] || 0, f.stat.mtime);
+    if (fm.ai) aiNotes.push(f);
+    if (type === 'task') {
+      const card = { file: f, title: f.basename, status, priority: String(fm.priority || ''), due: dateStr(fm.due), project, area: areaOf(f.path), ctime: f.stat.ctime };
+      (byProject[project] = byProject[project] || []).push(card);
+      if (!DONE.has(status) && status !== 'backlog') tasks.push(card);
+    } else if ((type === 'project' || type === 'research') && status === 'active') {
+      hubs.push({ file: f, title: f.basename, type, area: areaOf(f.path), summary: fm.summary ? String(fm.summary) : '' });
+    } else if (type === 'decision' && status === 'proposed') {
+      decisions.push(f);
+    }
+    const win = reviewDays[type];
+    if (win) {
+      const last = [dateStr(fm.reviewed), ymd(new Date(f.stat.mtime))].filter(Boolean).sort().pop();
+      if (daysBetween(last, t) > win) stale.push(f);
+    }
+  }
+  const projects = hubs.map((h) => {
+    const cards = byProject[h.title] || [];
+    const done = cards.filter((c) => c.status === 'done').length;
+    const last = Math.max(h.file.stat.mtime, projMtime[h.title] || 0, folderMtime[h.file.parent ? h.file.parent.path : ''] || 0);
+    return Object.assign(h, { done, total: cards.length, next: nextStep(cards), last });
+  }).sort((a, b) => b.last - a.last);
+  return { t, now, tasks, projects, decisions, aiNotes, inbox, stale };
+}
+
+class ListModal extends Modal {
+  constructor(app, title, files, hint) { super(app); this.heading = title; this.files = files; this.hint = hint; }
+  onOpen() {
+    this.titleEl.setText(this.heading);
+    if (this.hint) this.contentEl.createDiv({ cls: 'sbt-qm-sub sbh-modal-hint', text: this.hint });
+    for (const f of this.files) {
+      const row = this.contentEl.createDiv({ cls: 'sbt-due-row' });
+      row.createSpan({ text: f.basename });
+      row.createSpan({ cls: 'sbt-qm-sub', text: '  ' + (f.parent ? f.parent.path : '') });
+      row.onclick = () => { this.close(); this.app.workspace.getLeaf(false).openFile(f); };
+    }
+  }
+  onClose() { this.contentEl.empty(); }
+}
+
+class HomeChild extends MarkdownRenderChild {
+  constructor(plugin, el, cfg, sourcePath) {
+    super(el);
+    this.plugin = plugin; this.app = plugin.app; this.sourcePath = sourcePath;
+    const fixed = String(cfg.scope || 'auto').trim().toLowerCase();
+    this.fixedScope = fixed === 'auto' ? null : parseScope(fixed);
+    this.sections = cfg.sections ? asList(cfg.sections).map((s) => s.toLowerCase()).filter((s) => HOME_SECTIONS.includes(s)) : HOME_SECTIONS;
+    const lim = (k, d) => Math.max(1, parseInt(cfg[k], 10) || d);
+    this.limits = { focus: lim('focus-limit', 6), projects: lim('projects-limit', 6), resume: lim('resume-limit', 5) };
+  }
+  get scope() { return this.fixedScope !== null ? this.fixedScope : (this.plugin.settings.homeScope || ''); }
+  onload() {
+    const redraw = obsidian.debounce(() => this.render(), 600, true);
+    this.registerEvent(this.app.metadataCache.on('changed', redraw));
+    this.registerEvent(this.app.vault.on('delete', redraw));
+    this.registerEvent(this.app.vault.on('rename', redraw));
+    this.registerEvent(this.app.workspace.on('file-open', redraw));
+    this.render();
+  }
+  async reviewDays() {
+    if (this.plugin._reviewDays) return this.plugin._reviewDays;
+    let rd = Object.assign({}, REVIEW_DAYS);
+    try {
+      const cfg = JSON.parse(await this.app.vault.adapter.read('99 System/config.json'));
+      if (cfg.freshness && cfg.freshness.review_days) rd = Object.assign(rd, cfg.freshness.review_days);
+    } catch (e) { /* defaults */ }
+    return (this.plugin._reviewDays = rd);
+  }
+  async queueItems() {
+    const f = this.app.vault.getAbstractFileByPath('99 System/AI Queue.md');
+    if (!(f instanceof TFile)) return 0;
+    const text = await this.app.vault.cachedRead(f);
+    const sec = text.split(/^## /m).find((s) => /^Requests\r?\n/.test(s)) || '';
+    return sec.split(/\r?\n/).filter((l) => /^\s*- \[ \]\s+\S/.test(l) && !/<\s*example/i.test(l)).length;
+  }
+  async render() {
+    if (this.rendering) { this.again = true; return; }
+    this.rendering = true;
+    try {
+      const scope = this.scope;
+      const data = collectHome(this.app, scope, await this.reviewDays());
+      data.queue = await this.queueItems();
+      const goals = {};
+      await Promise.all(data.projects.slice(0, this.limits.projects).map(async (p) => {
+        if (p.summary) return;
+        const text = await this.app.vault.cachedRead(p.file);
+        const m = text.match(/^##\s+(?:Goal|Research question)\s*\r?\n+([\s\S]*?)(?:\r?\n\s*\r?\n|\r?\n##)/m);
+        goals[p.file.path] = m ? clip(plainLine(m[1].split(/\r?\n/).find((l) => plainLine(l)) || ''), 90) : '';
+      }));
+      this.draw(data, scope, goals);
+    } finally {
+      this.rendering = false;
+      if (this.again) { this.again = false; this.render(); }
+    }
+  }
+  open(target, newTab) {
+    if (target instanceof TFile) return this.app.workspace.getLeaf(newTab ? 'tab' : false).openFile(target);
+    return this.app.workspace.openLinkText(target, this.sourcePath, !!newTab);
+  }
+  icon(parent, name, cls) { const s = parent.createSpan({ cls: 'sbh-ico' + (cls ? ' ' + cls : '') }); try { obsidian.setIcon(s, name); } catch (e) { /* old app */ } return s; }
+  head(root, title, linkText, link) {
+    const h = root.createDiv({ cls: 'sbh-head' });
+    h.createEl('h3', { text: title });
+    if (linkText) { const a = h.createEl('a', { cls: 'sbh-more', text: linkText + ' ↗' }); a.onclick = (e) => { e.preventDefault(); this.open(link, e.ctrlKey || e.metaKey); }; }
+    return h;
+  }
+  draw(d, scope, goals) {
+    const el = this.containerEl;
+    el.empty(); el.addClass('sbh');
+    // top bar: date + scope tabs
+    const top = el.createDiv({ cls: 'sbh-top' });
+    top.createDiv({ cls: 'sbh-date', text: new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }) });
+    if (this.fixedScope === null) {
+      const tabs = top.createDiv({ cls: 'sbh-tabs' });
+      for (const [k, label] of [['', 'All'], ['personal', 'Personal'], ['work', 'Work']]) {
+        const b = tabs.createEl('button', { cls: 'sbh-tab' + (k === scope ? ' is-active' : ''), text: label });
+        b.onclick = async () => { this.plugin.settings.homeScope = k; await this.plugin.saveData(this.plugin.settings); this.render(); };
+      }
+    }
+    for (const s of this.sections) this['draw_' + s](el, d, scope, goals);
+  }
+  draw_actions(el, d, scope) {
+    const area = scope || 'personal';
+    const row = el.createDiv({ cls: 'sbh-actions' });
+    const acts = [
+      ['file-plus', 'New note', () => this.plugin.create('note', '', false, area)],
+      ['square-check', 'New task', () => this.plugin.create('task', '', false, area)],
+      ['lightbulb', 'New idea', () => this.plugin.create('idea', '', false, area)],
+      ['folder-plus', 'New project', () => new TitleModal(this.app, 'New project · ' + AREAS[area].label, (t) => this.plugin.createProject(t, area)).open()],
+      ['search', 'Search', () => new QuickMenu(this.plugin).open()],
+    ];
+    for (const [ico, label, fn] of acts) {
+      const b = row.createEl('button', { cls: 'sbh-action' });
+      this.icon(b, ico); b.createSpan({ text: label });
+      b.onclick = fn;
+    }
+  }
+  draw_attention(el, d) {
+    const rows = [
+      ['inbox', 'Unprocessed notes', d.inbox.length, () => new ListModal(this.app, 'Inbox', d.inbox, 'Process them all at once with /sb-inbox in Claude Code').open()],
+      ['git-pull-request-arrow', 'Decisions awaiting approval', d.decisions.length, () => new ListModal(this.app, 'Decisions awaiting approval', d.decisions, 'Set status to accepted / rejected, or run /sb-decide review').open()],
+      ['bot', 'Pending AI requests', d.aiNotes.length + d.queue, () => {
+        if (d.aiNotes.length) new ListModal(this.app, 'AI requests', d.aiNotes, (d.queue ? `Plus ${d.queue} item(s) in the AI Queue. ` : '') + 'Process them with /sb-queue').open();
+        else this.open('99 System/AI Queue');
+      }],
+      ['history', 'Notes to re-check', d.stale.length, () => new ListModal(this.app, 'Notes to re-check', d.stale, 'Still valid? vault_tool.py fresh --reviewed "<note>"').open()],
+    ].filter((r) => r[2] > 0);
+    const box = el.createDiv({ cls: 'sbh-attention' });
+    const h = box.createDiv({ cls: 'sbh-head' });
+    h.createEl('h3', { text: 'Needs attention' });
+    if (!rows.length) { box.createDiv({ cls: 'sbh-empty', text: 'Nothing waiting.' }); return; }
+    for (const [ico, label, n, fn] of rows) {
+      const r = box.createDiv({ cls: 'sbh-att-row' });
+      this.icon(r, ico); r.createSpan({ cls: 'sbh-grow', text: label });
+      r.createSpan({ cls: 'sbh-count', text: String(n) }); this.icon(r, 'chevron-right', 'sbh-faint');
+      r.onclick = fn;
+    }
+  }
+  draw_focus(el, d) {
+    this.head(el, 'My focus', 'Open board', 'Board');
+    const list = rankFocus(d.tasks, d.t, this.limits.focus);
+    const box = el.createDiv({ cls: 'sbh-list' });
+    if (!list.length) { box.createDiv({ cls: 'sbh-empty', text: 'No overdue, due-today, in-progress or high-priority tasks.' }); return; }
+    for (const c of list) {
+      const r = box.createDiv({ cls: 'sbh-task' });
+      const chk = r.createEl('button', { cls: 'sbh-check', attr: { 'aria-label': 'Mark as done' } });
+      chk.onclick = async (e) => { e.stopPropagation(); await this.complete(c.file); };
+      const body = r.createDiv({ cls: 'sbh-grow' });
+      body.createDiv({ cls: 'sbh-title', text: c.title });
+      body.createDiv({ cls: 'sbh-sub', text: [c.project, c.area === 'work' && !this.scope ? 'Work' : ''].filter(Boolean).join(' · ') || 'No project' });
+      const days = c.due ? daysBetween(d.t, c.due) : null;
+      let tag = '', cls = '';
+      if (days !== null && days < 0) { tag = `${-days} days overdue`; cls = 'is-late'; }
+      else if (days === 0) { tag = 'Today'; cls = 'is-today'; }
+      else if (days === 1) tag = 'Tomorrow';
+      else if (c.due) tag = shortDate(c.due);
+      else if (c.status === 'doing') tag = 'In progress';
+      else if (c.priority === 'high') tag = 'High priority';
+      r.createDiv({ cls: 'sbh-tag ' + cls, text: tag });
+      r.onclick = (e) => this.open(c.file, e.ctrlKey || e.metaKey);
+    }
+  }
+  async complete(file) {
+    const board = this.app.plugins.plugins['sb-board'];
+    if (board && board.moveCard) await board.moveCard(file, 'status', 'done');
+    else await this.app.fileManager.processFrontMatter(file, (fm) => { fm.status = 'done'; fm.completed = today(); });
+    new Notice('Done: ' + file.basename);
+  }
+  draw_projects(el, d, scope, goals) {
+    this.head(el, 'Active projects', 'View all', '99 System/Views/Projects');
+    const grid = el.createDiv({ cls: 'sbh-grid' });
+    const list = d.projects.slice(0, this.limits.projects);
+    if (!list.length) { grid.createDiv({ cls: 'sbh-empty', text: 'No active projects.' }); return; }
+    for (const p of list) {
+      const card = grid.createDiv({ cls: 'sbh-card' });
+      const top = card.createDiv({ cls: 'sbh-card-top' });
+      this.icon(top, p.type === 'research' ? 'flask-conical' : 'folder');
+      top.createSpan({ cls: 'sbh-badge' + (p.area === 'work' ? ' is-work' : ''), text: (p.area === 'work' ? 'Work' : 'Personal') + (p.type === 'research' ? ' · research' : '') });
+      card.createDiv({ cls: 'sbh-card-title', text: p.title });
+      const goal = p.summary ? clip(plainLine(p.summary), 90) : goals[p.file.path];
+      if (goal) card.createDiv({ cls: 'sbh-sub sbh-goal', text: goal });
+      const prog = card.createDiv({ cls: 'sbh-progress' });
+      if (p.total) {
+        const pct = Math.round((p.done / p.total) * 100);
+        const bar = prog.createDiv({ cls: 'sbh-bar' }); bar.createDiv({ cls: 'sbh-bar-fill', attr: { style: `width:${pct}%` } });
+        prog.createSpan({ cls: 'sbh-sub', text: `${p.done}/${p.total} tasks` });
+      } else prog.createSpan({ cls: 'sbh-sub', text: 'No task cards yet' });
+      const nx = card.createDiv({ cls: 'sbh-next' });
+      nx.createDiv({ cls: 'sbh-label', text: 'Next step' });
+      nx.createDiv({ cls: 'sbh-next-title', text: p.next ? p.next.title : '—' });
+      card.createDiv({ cls: 'sbh-sub sbh-last', text: 'Last activity: ' + relTime(p.last, d.now) });
+      card.onclick = (e) => this.open(p.file, e.ctrlKey || e.metaKey);
+    }
+  }
+  draw_resume(el, d, scope) {
+    const seen = new Set([this.sourcePath]);
+    const items = [];
+    for (const p of this.app.workspace.getLastOpenFiles()) {
+      if (seen.has(p)) continue; seen.add(p);
+      const f = this.app.vault.getAbstractFileByPath(p);
+      if (!(f instanceof TFile) || f.extension !== 'md' || f.path.startsWith(SYSTEM) || isProtected(f.path) || !inScope(f.path, scope)) continue;
+      items.push(f);
+      if (items.length >= this.limits.resume) break;
+    }
+    if (!items.length) return;
+    this.head(el, 'Continue where you left off');
+    const box = el.createDiv({ cls: 'sbh-list' });
+    for (const f of items) {
+      const fm = (this.app.metadataCache.getFileCache(f) || {}).frontmatter || {};
+      const r = box.createDiv({ cls: 'sbh-task' });
+      this.icon(r, 'file-text', 'sbh-faint');
+      const body = r.createDiv({ cls: 'sbh-grow' });
+      body.createDiv({ cls: 'sbh-title', text: f.basename });
+      const proj = linkName(fm.project) || ((fm.type === 'project' || fm.type === 'research') ? '' : '');
+      body.createDiv({ cls: 'sbh-sub', text: [proj, fm.type ? String(fm.type) : ''].filter(Boolean).join(' · ') || (f.parent ? f.parent.path : '') });
+      r.createDiv({ cls: 'sbh-tag', text: relTime(f.stat.mtime, d.now) });
+      r.onclick = (e) => this.open(f, e.ctrlKey || e.metaKey);
+    }
+  }
+  draw_nav(el) {
+    const nav = el.createDiv({ cls: 'sbh-nav' });
+    for (const [label, link, ico] of HOME_NAV) {
+      const a = nav.createEl('a', { cls: 'sbh-nav-item' });
+      this.icon(a, ico); a.createSpan({ text: label });
+      a.onclick = (e) => { e.preventDefault(); this.open(link, e.ctrlKey || e.metaKey); };
+    }
+  }
+}
+
 // ---------------------------------------------------------------- settings
 class SbToolsSettings extends PluginSettingTab {
   constructor(app, plugin) { super(app, plugin); this.plugin = plugin; }
@@ -590,6 +919,7 @@ class SbToolsPlugin extends Plugin {
     this.registerEvent(this.app.vault.on('modify', (f) => { if (f.path === CONFIG_PATH) this.loadVaultConfig(); }));
     this.registerMarkdownCodeBlockProcessor('sb-calendar', (src, el, ctx) => ctx.addChild(new CalendarChild(this, el, parseConfig(src))));
     this.registerMarkdownCodeBlockProcessor('sb-heatmap', (src, el, ctx) => ctx.addChild(new HeatmapChild(this, el, parseConfig(src))));
+    this.registerMarkdownCodeBlockProcessor('sb-home', (src, el, ctx) => ctx.addChild(new HomeChild(this, el, parseConfig(src), ctx.sourcePath)));
     this.registerView(VIEW_SHEET, (leaf) => new SheetView(leaf));
     try { this.registerExtensions(['xlsx', 'csv'], VIEW_SHEET); } catch (e) { console.warn('sb-tools: xlsx/csv view already registered', e); }
 
@@ -662,6 +992,27 @@ class SbToolsPlugin extends Plugin {
     const f = await this.app.vault.create(path, `---\ncreated: ${today()}\n---\n# ${title}\n\n`);
     const leaf = this.app.workspace.getLeaf(newTab ? 'tab' : false);
     await leaf.openFile(f);
+  }
+
+  /** New project hub from 99 System/Templates/Project Hub.md (same placeholders /sb-new fills). */
+  async createProject(title, area) {
+    area = area || 'personal';
+    const name = sanitizeName(title);
+    if (!name) return;
+    const folder = normalizePath(`${PROJECT_ROOT[area]}/${name}`);
+    const path = normalizePath(`${folder}/${name}.md`);
+    const existing = this.app.vault.getAbstractFileByPath(path);
+    if (existing instanceof TFile) { new Notice('A project with this name already exists.'); return this.app.workspace.getLeaf(false).openFile(existing); }
+    let tpl = '---\ntype: project\nstatus: active\ntopics: []\ncreated: {{date}}\n---\n# {{title}}\n\n## Goal\n\n## Status\n- \n\n## Open questions\n- \n';
+    const tf = this.app.vault.getAbstractFileByPath('99 System/Templates/Project Hub.md');
+    if (tf instanceof TFile) tpl = await this.app.vault.read(tf);
+    const body = tpl.replace(/\{\{date\}\}/g, today()).replace(/\{\{title\}\}/g, name)
+      .replace(/FOLDER-PATH/g, folder).replace(/PROJECT-NAME/g, name)
+      .replace(/^\*Replace FOLDER-PATH with this hub's folder[^\n]*\n?/m, '*New decision: `/sb-decide` or the `Decision` template.*\n');
+    if (!this.app.vault.getAbstractFileByPath(folder)) await this.app.vault.createFolder(folder).catch(() => {});
+    const f = await this.app.vault.create(path, body);
+    new Notice(`Project created: ${name}. To link it to a map and plan the first tasks, run /sb-plan "${name}" in Claude Code.`, 8000);
+    await this.app.workspace.getLeaf(false).openFile(f);
   }
 
   // ------------------------------------------------ reminders
@@ -811,5 +1162,5 @@ class SbToolsPlugin extends Plugin {
   onunload() { if (this.interval) window.clearInterval(this.interval); }
 }
 
-SbToolsPlugin._test = { isProtected, setProtected: (l) => { PROTECTED_DIRS = l; }, areaOf, parseScope, inScope, AREAS, parseConfig, dateStr, daysBetween, addDays, levels, streaks, parseCsv, parseXlsx, unzip, colIndex, colName, collectDated, activityFromVault, linkName, dueText, sanitizeName };
+SbToolsPlugin._test = { focusRank, rankFocus, nextStep, relTime, shortDate, plainLine, collectHome, isProtected, setProtected: (l) => { PROTECTED_DIRS = l; }, areaOf, parseScope, inScope, AREAS, parseConfig, dateStr, daysBetween, addDays, levels, streaks, parseCsv, parseXlsx, unzip, colIndex, colName, collectDated, activityFromVault, linkName, dueText, sanitizeName };
 module.exports = SbToolsPlugin;

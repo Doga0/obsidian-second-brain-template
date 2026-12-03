@@ -13,7 +13,7 @@ origin: ai-suggestion
 Host the generated site on a CDN static host.
 
 ## Rationale
-Suggested by the AI from [[Notes - Hosting options (Example)]]: lowest cost and effort. **Not approved yet:** change `status` on Home to accept or reject.
+Suggested by the AI from [[Notes - Hosting options (Example)]]: lowest cost and effort. **Not approved yet:** change `status` (or use the Decisions dashboard linked from Home) to accept or reject.
 
 ## Source
 [[Notes - Hosting options (Example)]]

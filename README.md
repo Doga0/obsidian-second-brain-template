@@ -68,7 +68,7 @@ Setup pushes your vault and switches the Git plugin to automatic sync (commit + 
 | Codex (ChatGPT desktop) | the shared `sb-*` skills and project MCP server (optional) |
 
 ## First steps
-1. Open **Home**: dashboards, current tasks, pending decisions, the AI command list.
+1. Open **Home**: your focus tasks, active projects, what needs attention and quick actions; detailed tables are one click away on the dashboards linked at the bottom.
 2. Read **99 System/Second Brain Guide**: structure, metadata, board, commands, weekly routine.
 3. Look around the *example* notes (a fictional website project), then delete them:
    `python "99 System/scripts/vault_tool.py" clean-examples --yes`
@@ -108,7 +108,7 @@ Everything lives in `.obsidian/plugins/` with its settings, so it works right af
 | Plugin | Version | What it does | How to use it | License |
 |---|---|---|---|---|
 | **Second Brain Board** (`sb-board`) | 1.0.0 | Kanban boards where every card is a note and the column is its `status`: drag and drop, priorities, due dates, subtask counter, project progress bars | `Board.md`, `sb-board` blocks in hubs; `Ctrl/Cmd+P` → *Quick add task* | MIT (this template) |
-| **Second Brain Tools** (`sb-tools`) | 1.0.0 | Calendar, GitHub-style activity heatmap, quick menu, due-date reminders, xlsx/csv viewer, file import; all area-aware | `Ctrl/Cmd+O` quick menu · calendar in `Board.md` · heatmap in `Home.md` · `Ctrl/Cmd+P` → *Import file* | MIT (this template) |
+| **Second Brain Tools** (`sb-tools`) | 1.0.0 | Home action centre (`sb-home`), calendar, GitHub-style activity heatmap, quick menu, due-date reminders, xlsx/csv viewer, file import; all area-aware | `Ctrl/Cmd+O` quick menu · calendar in `Board.md` · heatmap in `Home.md` · `Ctrl/Cmd+P` → *Import file* | MIT (this template) |
 | **[Git](https://github.com/Vinzent03/obsidian-git)** | 2.43.0 | Auto-commit every 10 minutes; with a remote, push and pull on startup; file history | `Ctrl/Cmd+P` → *Git: Commit-and-sync* / *Open file history* | MIT |
 | **[Various Complements](https://github.com/tadashi-aikawa/obsidian-various-complements-plugin)** | 11.4.2 | Autocomplete from the words and note names in your vault | Pick from the list while typing | MIT |
 | **[Editing Toolbar](https://github.com/PKM-er/obsidian-editing-toolbar)** | 4.1.14 | Formatting toolbar (bold, headings, lists, colors, tables…) | Buttons above the editor | MPL-2.0 |

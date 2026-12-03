@@ -41,7 +41,7 @@ The vault has two areas with different layouts; the shared system sits at the ro
 | `50 Tasks` | Work task cards | `50 Tasks/<Project>/<card>`; the board's *Work* area |
 | `60 Attachments` · `70 Analyses` · `90 Archive` | Files · work analyses · closed projects | |
 
-**At the root (shared):** `99 System` (this guide, templates, `Index`, `Log`, `Health`, `AI Queue`, `config.json`, `scripts/`), [[Home]], [[Board]], `CLAUDE.md`, `AGENTS.md` and shared `skills/`.
+**At the root (shared):** `99 System` (this guide, templates, `Index`, `Log`, `Health`, `AI Queue`, `config.json`, `scripts/`, `Views/` dashboards), [[Home]], [[Board]], `CLAUDE.md`, `AGENTS.md` and shared `skills/`.
 
 **Choosing an area (scope):** the *All areas / Personal / Work* menu on boards and the calendar; `--scope personal|work|all` in AI commands; `scope` in MCP tools. The default is both. New cards go to their project's area; new notes go to the open note's area.
 
@@ -72,7 +72,7 @@ The vault has two areas with different layouts; the shared system sits at the ro
 1. `/sb-new project <Name>` (or create `Personal/20 Projects/<Name>/<Name>.md`, or `Work/10 Projects/<Name>/<Name>.md` for work, from the `Project Hub` template).
 2. Fill in **Goal** and **Status**. Put related notes in the folder and give each a line in the hub: *what it is and why it matters*.
 3. Tasks are cards (`/sb-plan <Name>` proposes a plan); the hub's Tasks board shows only this project's cards.
-4. Every decision is its own note (`Decision - <short name>.md`, via `/sb-decide` or the `Decision` template). The hub's Decisions table lists them automatically. Decisions the AI suggested stay `proposed` until you approve them on Home. Months later this tells you whether *you* decided something or a model suggested it.
+4. Every decision is its own note (`Decision - <short name>.md`, via `/sb-decide` or the `Decision` template). The hub's Decisions table lists them automatically. Decisions the AI suggested stay `proposed` until you approve them on the [[Decisions]] dashboard (Home → *Needs attention*). Months later this tells you whether *you* decided something or a model suggested it.
 
 ## Organizing research
 1. `/sb-new research <Name>`; write the **research question** in one sentence.
@@ -91,7 +91,8 @@ The vault has two areas with different layouts; the shared system sits at the ro
 
 ## Finding things
 - `Ctrl/Cmd+O` quick menu: find any note (aliases included), create notes/tasks, run commands; classic Quick switcher on `Ctrl/Cmd+Shift+O` · `Ctrl/Cmd+Shift+F` search (`path:"20 Projects" keyword`, `[status:active]`)
-- [[Home]]: tables for pending decisions, active projects, AI queue, Inbox, analyses, knowledge.
+- [[Home]]: an action centre (`sb-home` block). Area tabs (All / Personal / Work, remembered) · quick actions (note, task, idea, project, search) · needs attention (Inbox, decisions awaiting approval, AI requests, notes to re-check; empty rows hidden) · my focus (overdue → due today → in progress → high priority → due within 7 days; click the circle to complete) · active projects (progress = done/total cards, next step, last activity) · continue where you left off.
+- `99 System/Views/` dashboards: [[Projects]], [[Decisions]], [[Inbox]], [[Knowledge]] (maps, knowledge notes, analyses), [[Activity]] (heatmap, calendar), [[AI Center]] (command list, AI queue), [[System]]. Linked at the bottom of Home.
 - Natural language: `/sb-ask <question>` in Claude Code, with cited answers. It goes as far as the search confidence needs: one search on a strong match, one more search with other words when it is weak, and "not in the vault" when nothing fits. `--quick` (~12 KB of reading) / default (~48 KB) / `--deep` (~128 KB). [[Index]] is a one-line catalog of every note (the AI reads it only for vault-wide surveys).
 - **The AI's context, step by step:** the AI does not start every task by reading the whole Index; it goes from small to large:
   - **L0, vault overview (~2.5 KB):** active projects (goal, task count, last change), in-progress and overdue tasks, what is waiting. Claude Code loads it through `.claude/settings.json` and local Codex through `.codex/config.toml` SessionStart hooks; without hooks run `vault_tool.py pack`; over MCP call `vault_context`.
@@ -113,7 +114,7 @@ Trello/Jira-style management through the bundled **Second Brain Board** plugin (
 | Where | Shows |
 |---|---|
 | [[Board]] | All tasks (filterable) · projects with progress bars · idea pipeline · decisions · due-date table |
-| [[Home]] | Current tasks |
+| [[Home]] | My focus: overdue, due today, in progress and high-priority cards (up to 6) |
 | Each hub's Tasks section | That project's cards only |
 
 - **Move:** drag and drop, or right-click → *Move →*. Moving to `doing` writes `started`, moving to `done` writes `completed`; progress reports use these dates.
@@ -144,7 +145,7 @@ filters: false             # hide the filter bar
 | wiki (AI-maintained pages) | hubs, `40 Knowledge`, MOCs, `70 Analyses` |
 | schema / contract | `CLAUDE.md` |
 | index / log | [[Index]] (generated) and [[Log]] (every command appends) |
-| ingest · query · lint | `/sb-ingest` · `/sb-ask` · `/sb-lint`, plus 14 more (list on [[Home]]) |
+| ingest · query · lint | `/sb-ingest` · `/sb-ask` · `/sb-lint`, plus 14 more (list on the [[AI Center]] dashboard) |
 
 Every command follows the same safety rules:
 - Moving, merging, bulk changes and decision status changes: **plan table first, then approval**. Pass `--yes` to approve up front (never for deletion).
@@ -152,7 +153,7 @@ Every command follows the same safety rules:
 - Every change is written to [[Log]].
 
 **Leaving work for the AI from Obsidian:**
-- While reading a note, add `ai: challenge` (or `connect`, `distill`, `summarize`, `ingest`, `brief`) in Properties, optionally with an `ai_note`. It shows up in Home's *AI queue* table.
+- While reading a note, add `ai: challenge` (or `connect`, `distill`, `summarize`, `ingest`, `brief`) in Properties, optionally with an `ai_note`. It is counted under *Needs attention* on Home; the list is on the [[AI Center]] dashboard.
 - Write free-form requests in [[AI Queue]].
 - `/sb-queue` in Claude Code processes all of them, clears the `ai` field and checks off the items with a link to the result.
 
@@ -191,7 +192,7 @@ All bundled and enabled. Community plugins come from the official Obsidian plugi
 | **LaTeX** | `$x^2$` inline, `$$…$$` block (built-in MathJax). Shortcuts: in math, `//` → `\frac{}{}`, `sr` → `^2`; in text, `mk ` → inline math, `dm ` → block | *Latex Suite* |
 | **Quick menu (navigator)** | `Ctrl/Cmd+O`: find notes, PDFs and files (aliases included). `! title` → task, `+ title` → inbox note, `? title` → idea (each offered for Personal and Work), `>` → commands, `Ctrl/Cmd+Enter` opens in a new tab. The classic Quick switcher moved to `Ctrl/Cmd+Shift+O` | *Second Brain Tools* |
 | **Calendar** | [[Board#Calendar]]: completed, started and due tasks plus decisions in a month view, with an area menu (or `scope: work` in the block) | *Second Brain Tools* (`sb-calendar` block) |
-| **Activity heatmap** | [[Home#Activity]]: GitHub-style; tasks + notes + git commits per day, streak stats, area menu; click a day to see its work | *Second Brain Tools* (`sb-heatmap` block) |
+| **Activity heatmap** | [[Activity]] dashboard: GitHub-style; tasks + notes + git commits per day, streak stats, area menu; click a day to see its work | *Second Brain Tools* (`sb-heatmap` block) |
 | **Reminders** | Obsidian + system notification for tasks whose `due` is today/tomorrow or past (once a day per task); ⏰ counter in the status bar. Settings (including which area): *Settings → Second Brain Tools* | *Second Brain Tools* |
 | **Folder icons** | Numbered folders come with icons; right-click a folder → *Change icon* | *Iconize* |
 | **Working on PDFs** | Select text in a PDF → pick a color to highlight; copy/drag the selection into a note to get a link back to that spot. PDF++ can also write annotations into the PDF file (off by default) | *PDF++* |
@@ -240,7 +241,7 @@ Notes age, but a note nobody looked at for a while is not wrong for that reason.
 ## Weekly maintenance (15 min)
 1. `/sb-review`: weekly review note with focus, dates, pending decisions, maintenance list.
 2. `/sb-inbox`: empty the Inbox with one approval table.
-3. On Home, go through **Decisions awaiting approval** and update their `status`.
+3. On the [[Decisions]] dashboard, go through **Decisions awaiting approval** and update their `status`.
 4. `/sb-queue`: run the requests you left during the week.
 5. Rewrite one `seed` note in your own words → `evergreen`.
 6. Monthly: `/sb-lint --deep` (contradictions, outdated claims) and `/sb-emerge`.

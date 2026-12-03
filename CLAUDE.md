@@ -41,7 +41,7 @@ The root holds only `Personal/`, `Work/`, the shared `99 System/`, `skills/`, to
 | `Work/50 Tasks/<Project>/` | Work task cards (in project subfolders) |
 | `Work/60 Attachments` · `Work/70 Analyses` · `Work/90 Archive` | Files · work analyses · closed projects |
 
-**99 System** (shared): Guide, Templates, `Index.md`, `Log.md`, `Health.md`, `AI Queue.md`, `config.json`, `scripts/`.
+**99 System** (shared): Guide, Templates, `Index.md`, `Log.md`, `Health.md`, `AI Queue.md`, `config.json`, `scripts/`, `Views/` (dashboards linked from Home: Projects, Decisions, Inbox, Knowledge, Activity, AI Center, System).
 
 Maximum depth is `Area/Category/Project/note`. Don't create new top-level folders; propose them instead.
 
