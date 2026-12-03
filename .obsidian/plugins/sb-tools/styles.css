@@ -121,3 +121,27 @@
 .sbh-nav-item:hover { color: var(--text-accent); }
 .sbh-modal-hint { margin-bottom: 8px; white-space: normal; }
 .markdown-preview-view.sb-home-page .inline-title, .sb-home-page .inline-title { margin-bottom: 0.2em; }
+
+/* ---------- AI command center */
+.sbc-item { display: flex; flex-direction: column; gap: 2px; }
+.sbc-cat { font-size: var(--font-ui-smaller); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-faint); margin: 6px 0 4px; }
+.sbc-row { display: flex; justify-content: space-between; gap: 12px; }
+.sbc-name { color: var(--text-muted); font-family: var(--font-monospace); font-size: var(--font-ui-smaller); }
+.sbc-desc { white-space: normal; }
+.sbc-input { width: 100%; font-family: var(--font-monospace); margin: 6px 0; }
+.sbc-buttons { display: flex; gap: 8px; justify-content: flex-end; margin-top: 8px; }
+
+/* ---------- workspace sidebar */
+.sbw { padding: 8px 6px; font-size: var(--font-ui-small); }
+.sbw-group { font-size: var(--font-ui-smaller); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-faint); margin: 14px 6px 4px; }
+.sbw-item { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 6px; cursor: pointer; color: var(--text-normal); }
+.sbw-item:hover { background: var(--background-modifier-hover); }
+.sbw-home { font-weight: 600; }
+.sbw-scope { margin: 2px 6px 0; }
+.sbw-count { font-size: var(--font-ui-smaller); color: var(--text-muted); background: var(--background-modifier-border); border-radius: 8px; padding: 0 6px; }
+
+/* ---------- rich resume */
+.sbh-session { border: 1px solid var(--background-modifier-border); border-radius: var(--sbh-r); padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; cursor: pointer; margin-bottom: 6px; }
+.sbh-session:hover { background: var(--background-modifier-hover); }
+.sbh-session-row { display: flex; gap: 8px; }
+.sbh-session-row .sbh-label { min-width: 92px; }

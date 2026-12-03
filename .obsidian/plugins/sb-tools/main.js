@@ -400,11 +400,13 @@ class QuickMenu extends SuggestModal {
   constructor(plugin) {
     super(plugin.app);
     this.plugin = plugin;
-    this.setPlaceholder('Find a note · ">" commands · "+" new note · "!" new task · "?" new idea');
+    this.setPlaceholder('Find a note · ">" commands · "/" AI commands · "+" new note · "!" new task · "?" new idea');
+    plugin.aiCatalog();
     this.setInstructions([
       { command: '↵', purpose: 'open / create' },
       { command: 'ctrl ↵', purpose: 'new tab' },
       { command: '>', purpose: 'commands' },
+      { command: '/', purpose: 'AI commands' },
       { command: '+ ! ?', purpose: 'note · task · idea' },
     ]);
     this.scope.register(['Mod'], 'Enter', (e) => { this.newTab = true; this.selectActiveSuggestion(e); return false; });
@@ -412,6 +414,9 @@ class QuickMenu extends SuggestModal {
   getSuggestions(query) {
     const q = query.trim();
     const app = this.app;
+    if (q.startsWith('/')) {
+      return this.plugin.matchCommands(this.plugin._catalog || [], q).map((c) => Object.assign({ kind: 'ai' }, c));
+    }
     if (q.startsWith('>')) {
       const fz = prepareFuzzySearch(q.slice(1).trim());
       return app.commands.listCommands()
@@ -457,6 +462,7 @@ class QuickMenu extends SuggestModal {
     return hits.concat(out);
   }
   renderSuggestion(item, el) {
+    if (item.kind === 'ai') return renderCommand(item, el);
     el.addClass('sbt-qm-item');
     const icon = { file: '📄', command: '⌘', open: '🏠', create: { note: '➕', task: '✅', idea: '💡' }[item.what] }[item.kind];
     el.createSpan({ cls: 'sbt-qm-icon', text: icon });
@@ -478,6 +484,7 @@ class QuickMenu extends SuggestModal {
     if (item.kind === 'file') return leaf().openFile(item.file);
     if (item.kind === 'open') { const f = this.app.vault.getAbstractFileByPath(item.path); if (f instanceof TFile) return leaf().openFile(f); return; }
     if (item.kind === 'command') return this.app.commands.executeCommandById(item.command.id);
+    if (item.kind === 'ai') return new AiCommandModal(this.app, item, prefill(item.name, item.hint, this.plugin.aiContext())).open();
     if (item.kind === 'create') return this.plugin.create(item.what, item.title, this.newTab, item.area);
   }
 }
@@ -582,7 +589,7 @@ const HOME_NAV = [
   ['Board', 'Board', 'kanban-square'], ['Projects', '99 System/Views/Projects', 'folder-kanban'],
   ['Decisions', '99 System/Views/Decisions', 'git-pull-request-arrow'], ['Inbox', '99 System/Views/Inbox', 'inbox'],
   ['Knowledge', '99 System/Views/Knowledge', 'book-open'], ['Activity', '99 System/Views/Activity', 'activity'],
-  ['AI Center', '99 System/Views/AI Center', 'bot'], ['System', '99 System/Views/System', 'settings'],
+  ['AI commands', '#commands', 'terminal-square'], ['AI Center', '99 System/Views/AI Center', 'bot'], ['System', '99 System/Views/System', 'settings'],
 ];
 
 function shortDate(s) { const [, m, d] = s.split('-').map(Number); return `${MONTHS[m - 1].slice(0, 3)} ${d}`; }
@@ -624,12 +631,30 @@ function plainLine(s) {
   return String(s || '').replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, '$2').replace(/\[\[([^\]]+)\]\]/g, '$1')
     .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/[*_`>#]/g, '').replace(/\s+/g, ' ').trim();
 }
+/** Last session of a project memory note: {date, title, where, next} or null. */
+function parseLastSession(text) {
+  const body = String(text).replace(/\r\n/g, '\n');
+  const m = body.match(/^## (?:Sessions)[ \t]*\n([\s\S]*?)(?=^## |(?![\s\S]))/m);
+  if (!m) return null;
+  const blocks = m[1].split(/^### /m).slice(1);
+  if (!blocks.length) return null;
+  const b = blocks[blocks.length - 1];
+  const [head, ...rest] = b.split('\n');
+  const hm = head.match(/^(\d{4}-\d{2}-\d{2})\s*[—–-]?\s*(.*)$/);
+  const pick = (re) => { const l = rest.find((x) => re.test(x)); return l ? plainLine(l.replace(re, '')) : ''; };
+  return {
+    date: hm ? hm[1] : '', title: plainLine((hm ? hm[2] : head).replace(/\s*\((Claude|Codex)\)\s*$/, '')),
+    where: pick(/^\s*-\s*(?:Where we left off)\s*:\s*/i),
+    next: pick(/^\s*-\s*(?:Next step)\s*:\s*/i),
+  };
+}
 function clip(s, n) { return s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s; }
 
 /** One pass over the metadata cache. */
 function collectHome(app, scope, reviewDays) {
   const t = today(), now = Date.now();
-  const tasks = [], hubs = [], decisions = [], aiNotes = [], inbox = [], stale = [];
+  const tasks = [], hubs = [], decisions = [], aiNotes = [], inbox = [], stale = [], memories = [];
+  let lastDecision = null;
   const byProject = {}, projMtime = {}, folderMtime = {};
   const inboxRoots = Object.entries(AREAS).filter(([k]) => !scope || k === scope).map(([, a]) => a.inbox + '/');
   for (const f of app.vault.getMarkdownFiles()) {
@@ -652,6 +677,12 @@ function collectHome(app, scope, reviewDays) {
       hubs.push({ file: f, title: f.basename, type, area: areaOf(f.path), summary: fm.summary ? String(fm.summary) : '' });
     } else if (type === 'decision' && status === 'proposed') {
       decisions.push(f);
+    } else if (type === 'memory') {
+      memories.push({ file: f, project });
+    }
+    if (type === 'decision' && status === 'accepted') {
+      const dd = dateStr(fm.decided);
+      if (dd && (!lastDecision || dd > lastDecision.date)) lastDecision = { file: f, date: dd, project };
     }
     const win = reviewDays[type];
     if (win) {
@@ -665,7 +696,8 @@ function collectHome(app, scope, reviewDays) {
     const last = Math.max(h.file.stat.mtime, projMtime[h.title] || 0, folderMtime[h.file.parent ? h.file.parent.path : ''] || 0);
     return Object.assign(h, { done, total: cards.length, next: nextStep(cards), last });
   }).sort((a, b) => b.last - a.last);
-  return { t, now, tasks, projects, decisions, aiNotes, inbox, stale };
+  memories.sort((a, b) => b.file.stat.mtime - a.file.stat.mtime);
+  return { t, now, tasks, projects, decisions, aiNotes, inbox, stale, memories, lastDecision };
 }
 
 class ListModal extends Modal {
@@ -725,6 +757,14 @@ class HomeChild extends MarkdownRenderChild {
       const scope = this.scope;
       const data = collectHome(this.app, scope, await this.reviewDays());
       data.queue = await this.queueItems();
+      data.sessions = [];
+      if (this.sections.includes('resume')) {
+        for (const m of data.memories.slice(0, 6)) {
+          const ses = parseLastSession(await this.app.vault.cachedRead(m.file));
+          if (ses && (ses.where || ses.next)) data.sessions.push(Object.assign({ file: m.file, project: m.project || m.file.basename.replace(/^Memory - /, '') }, ses));
+        }
+        data.sessions.sort((a, b) => b.date.localeCompare(a.date));
+      }
       const goals = {};
       await Promise.all(data.projects.slice(0, this.limits.projects).map(async (p) => {
         if (p.summary) return;
@@ -739,6 +779,7 @@ class HomeChild extends MarkdownRenderChild {
     }
   }
   open(target, newTab) {
+    if (target === '#commands') return new CommandCenter(this.plugin).open();
     if (target instanceof TFile) return this.app.workspace.getLeaf(newTab ? 'tab' : false).openFile(target);
     return this.app.workspace.openLinkText(target, this.sourcePath, !!newTab);
   }
@@ -759,7 +800,7 @@ class HomeChild extends MarkdownRenderChild {
       const tabs = top.createDiv({ cls: 'sbh-tabs' });
       for (const [k, label] of [['', 'All'], ['personal', 'Personal'], ['work', 'Work']]) {
         const b = tabs.createEl('button', { cls: 'sbh-tab' + (k === scope ? ' is-active' : ''), text: label });
-        b.onclick = async () => { this.plugin.settings.homeScope = k; await this.plugin.saveData(this.plugin.settings); this.render(); };
+        b.onclick = async () => { this.plugin.settings.homeScope = k; await this.plugin.saveData(this.plugin.settings); this.render(); if (this.plugin.onHomeScope) this.plugin.onHomeScope(); };
       }
     }
     for (const s of this.sections) this['draw_' + s](el, d, scope, goals);
@@ -867,8 +908,28 @@ class HomeChild extends MarkdownRenderChild {
       items.push(f);
       if (items.length >= this.limits.resume) break;
     }
-    if (!items.length) return;
+    const sessions = (d.sessions || []).slice(0, 2);
+    if (!items.length && !sessions.length && !d.lastDecision) return;
     this.head(el, 'Continue where you left off');
+    for (const s of sessions) {
+      const c = el.createDiv({ cls: 'sbh-session' });
+      const top = c.createDiv({ cls: 'sbh-card-top' });
+      top.createSpan({ cls: 'sbh-title', text: s.project });
+      top.createSpan({ cls: 'sbh-tag', text: (s.date ? shortDate(s.date) : '') + (s.title ? ' · ' + clip(s.title, 50) : '') });
+      for (const [label, val] of [['Where we left off', s.where], ['Next step', s.next]]) {
+        if (!val) continue;
+        const r = c.createDiv({ cls: 'sbh-session-row' });
+        r.createSpan({ cls: 'sbh-label', text: label });
+        r.createSpan({ cls: 'sbh-grow', text: clip(val, 160) });
+      }
+      c.onclick = (e) => this.open(s.file, e.ctrlKey || e.metaKey);
+    }
+    if (d.lastDecision) {
+      const r = el.createDiv({ cls: 'sbh-sub sbh-lastdec' });
+      r.setText(`Last decision: ${d.lastDecision.file.basename}` + (d.lastDecision.project ? ` · ${d.lastDecision.project}` : '') + ` · ${shortDate(d.lastDecision.date)}`);
+      r.style.cursor = 'pointer';
+      r.onclick = (e) => this.open(d.lastDecision.file, e.ctrlKey || e.metaKey);
+    }
     const box = el.createDiv({ cls: 'sbh-list' });
     for (const f of items) {
       const fm = (this.app.metadataCache.getFileCache(f) || {}).frontmatter || {};
@@ -889,6 +950,158 @@ class HomeChild extends MarkdownRenderChild {
       this.icon(a, ico); a.createSpan({ text: label });
       a.onclick = (e) => { e.preventDefault(); this.open(link, e.ctrlKey || e.metaKey); };
     }
+  }
+}
+
+// ---------------------------------------------------------------- AI Command Center
+/* Choosing a command here does NOT run an agent: Obsidian has no agent connection. The command is
+ * prefilled with the open note / hub, then copied to the clipboard or added to the AI Queue. */
+const AI_CATEGORIES = ['Project management', 'Knowledge management', 'Research and analysis', 'Maintenance'];
+const AI_COMMANDS = [
+  ['sb-brief', 'Resume project', 0], ['sb-plan', 'Plan project', 0], ['sb-decide', 'Review decisions', 0],
+  ['sb-task', 'Add or update a task', 0], ['sb-standup', 'Progress report', 0], ['sb-new', 'New project, research, idea', 0],
+  ['sb-ask', 'Ask your vault', 1], ['sb-inbox', 'Process inbox', 1], ['sb-ingest', 'Add a source', 1],
+  ['sb-connect', 'Connect knowledge', 1], ['sb-distill', 'Distill a concept', 1],
+  ['sb-challenge', 'Challenge an idea', 2], ['sb-experiment', 'Log an experiment', 2], ['sb-emerge', 'Discover patterns', 2],
+  ['sb-review', 'Weekly review', 3], ['sb-lint', 'Health check', 3], ['sb-queue', 'Process the AI queue', 3],
+];
+const AI_QUEUE = '99 System/AI Queue.md';
+function frontmatterOf(text) {
+  const m = String(text).match(/^---\r?\n([\s\S]*?)\r?\n---/);
+  const out = {};
+  if (m) for (const l of m[1].split(/\r?\n/)) { const kv = l.match(/^([\w-]+):\s*(.*)$/); if (kv) out[kv[1]] = kv[2].trim(); }
+  return out;
+}
+function shortDesc(d) { return clip(String(d || '').replace(/^Second Brain\s*[—-]\s*/, '').split(/(?<=\.)\s/)[0], 140); }
+/** Prefill the command's first argument from the open note: a hub for `<hub>`, the note for `<note…>`. */
+function prefill(name, hint, ctx) {
+  const first = (String(hint || '').match(/^<([^>]+)>/) || [])[1] || '';
+  let arg = '';
+  if (/^hub$/i.test(first) && ctx.hub) arg = /\s/.test(ctx.hub) ? `"${ctx.hub}"` : ctx.hub;
+  else if (/^note|^concept|^inbox note/i.test(first) && ctx.note) arg = `[[${ctx.note}]]`;
+  return `/${name}` + (arg ? ' ' + arg : ' ');
+}
+async function appendToQueue(app, line) {
+  const f = app.vault.getAbstractFileByPath(AI_QUEUE);
+  if (!(f instanceof TFile)) { new Notice('AI Queue not found: ' + AI_QUEUE); return false; }
+  await app.vault.process(f, (text) => {
+    const nl = text.includes('\r\n') ? '\r\n' : '\n';
+    const lines = text.split(/\r?\n/);
+    let start = lines.findIndex((l) => /^## Requests\s*$/.test(l));
+    if (start < 0) return text.replace(/\s*$/, '') + nl + nl + '- [ ] ' + line + nl;
+    let end = start + 1;
+    while (end < lines.length && !/^## /.test(lines[end])) end++;
+    let at = end;
+    while (at > start + 1 && !lines[at - 1].trim()) at--;
+    lines.splice(at, 0, '- [ ] ' + line);
+    return lines.join(nl);
+  });
+  return true;
+}
+class AiCommandModal extends Modal {
+  constructor(app, cmd, text) { super(app); this.cmd = cmd; this.text = text; }
+  onOpen() {
+    const c = this.contentEl;
+    this.titleEl.setText(`${this.cmd.label} · /${this.cmd.name}`);
+    if (this.cmd.desc) c.createDiv({ cls: 'sbt-qm-sub sbh-modal-hint', text: this.cmd.desc });
+    if (this.cmd.hint) c.createDiv({ cls: 'sbt-qm-sub sbh-modal-hint', text: 'Arguments: ' + this.cmd.hint });
+    const ta = c.createEl('textarea', { cls: 'sbc-input' });
+    ta.value = this.text; ta.rows = 3;
+    setTimeout(() => { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }, 30);
+    c.createDiv({ cls: 'sbt-qm-sub sbh-modal-hint', text: 'Obsidian does not run the agent: copy the command and paste it into Claude Code, or leave it in the AI Queue (then /sb-queue).' });
+    const row = c.createDiv({ cls: 'sbc-buttons' });
+    const copy = row.createEl('button', { cls: 'mod-cta', text: 'Copy to clipboard' });
+    copy.onclick = async () => { await navigator.clipboard.writeText(ta.value.trim()); new Notice('Copied: ' + ta.value.trim()); this.close(); };
+    const q = row.createEl('button', { text: 'Add to AI Queue' });
+    q.onclick = async () => { if (await appendToQueue(this.app, ta.value.trim())) { new Notice('Added to the AI Queue.'); this.close(); } };
+    ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); copy.click(); } });
+  }
+  onClose() { this.contentEl.empty(); }
+}
+class CommandCenter extends SuggestModal {
+  constructor(plugin, initial) {
+    super(plugin.app);
+    this.plugin = plugin;
+    this.setPlaceholder('Search AI commands… (e.g. "ask", "plan", "inbox")');
+    this.setInstructions([{ command: '↵', purpose: 'edit · copy · add to queue' }, { command: 'esc', purpose: 'close' }]);
+    this.ctx = plugin.aiContext();
+    if (initial) setTimeout(() => { this.inputEl.value = initial; this.inputEl.dispatchEvent(new Event('input')); }, 0);
+  }
+  async onOpen() { super.onOpen(); this.catalog = await this.plugin.aiCatalog(); this.inputEl.dispatchEvent(new Event('input')); }
+  getSuggestions(query) { return this.plugin.matchCommands(this.catalog || [], query); }
+  renderSuggestion(c, el) { renderCommand(c, el); }
+  onChooseSuggestion(c) { new AiCommandModal(this.app, c, prefill(c.name, c.hint, this.ctx)).open(); }
+}
+function renderCommand(c, el) {
+  el.addClass('sbc-item');
+  if (c.header) el.createDiv({ cls: 'sbc-cat', text: AI_CATEGORIES[c.cat] });
+  const row = el.createDiv({ cls: 'sbc-row' });
+  row.createSpan({ cls: 'sbc-label', text: c.label });
+  row.createSpan({ cls: 'sbc-name', text: '/' + c.name });
+  if (c.desc) el.createDiv({ cls: 'sbt-qm-sub sbc-desc', text: c.desc });
+}
+
+// ---------------------------------------------------------------- workspace sidebar
+const VIEW_WORKSPACE = 'sb-workspace';
+const WS_GROUPS = [
+  ['Workspace', [
+    ['Inbox', '99 System/Views/Inbox', 'inbox', 'inbox'], ['Tasks and board', 'Board', 'kanban-square'],
+    ['Projects and research', '99 System/Views/Projects', 'folder-kanban'], ['Calendar and activity', '99 System/Views/Activity', 'calendar-days'],
+  ]],
+  ['Second Brain', [
+    ['Knowledge and maps', '99 System/Views/Knowledge', 'book-open'], ['Ideas', 'README - Ideas', 'lightbulb'],
+    ['Resources', 'Reading List', 'library'], ['Archive', 'README - Archive', 'archive'],
+  ]],
+  ['Intelligence', [
+    ['AI commands', '#commands', 'terminal-square'], ['AI Center', '99 System/Views/AI Center', 'bot', 'ai'],
+    ['Decisions', '99 System/Views/Decisions', 'git-pull-request-arrow', 'decisions'], ['Analyses', '99 System/Views/Knowledge#Recent analyses', 'file-bar-chart'],
+    ['System', '99 System/Views/System', 'settings'],
+  ]],
+];
+class WorkspaceView extends obsidian.ItemView {
+  constructor(leaf, plugin) { super(leaf); this.plugin = plugin; }
+  getViewType() { return VIEW_WORKSPACE; }
+  getDisplayText() { return 'Workspace'; }
+  getIcon() { return 'layout-dashboard'; }
+  async onOpen() {
+    const redraw = obsidian.debounce(() => this.draw(), 800, true);
+    this.registerEvent(this.app.metadataCache.on('changed', redraw));
+    this.registerEvent(this.app.vault.on('delete', redraw));
+    this.registerEvent(this.app.vault.on('create', redraw));
+    this.plugin.onHomeScope = () => this.draw();
+    this.draw();
+  }
+  async onClose() { this.plugin.onHomeScope = null; }
+  async draw() {
+    const scope = this.plugin.settings.homeScope || '';
+    const d = collectHome(this.app, scope, REVIEW_DAYS);
+    let queue = 0;
+    const qf = this.app.vault.getAbstractFileByPath(AI_QUEUE);
+    if (qf instanceof TFile) {
+      const sec = (await this.app.vault.cachedRead(qf)).split(/^## /m).find((s) => /^Requests\r?\n/.test(s)) || '';
+      queue = sec.split(/\r?\n/).filter((l) => /^\s*- \[ \]\s+\S/.test(l) && !/<\s*example/i.test(l)).length;
+    }
+    const counts = { inbox: d.inbox.length, decisions: d.decisions.length, ai: d.aiNotes.length + queue };
+    const el = this.contentEl;
+    el.empty(); el.addClass('sbw');
+    const home = el.createDiv({ cls: 'sbw-item sbw-home' });
+    this.ico(home, 'home'); home.createSpan({ text: 'Home' });
+    home.onclick = (e) => this.go('Home', e);
+    el.createDiv({ cls: 'sbw-scope sbt-qm-sub', text: 'Area: ' + (scope ? AREAS[scope].label : 'All') });
+    for (const [group, items] of WS_GROUPS) {
+      el.createDiv({ cls: 'sbw-group', text: group });
+      for (const [label, link, icon, key] of items) {
+        const it = el.createDiv({ cls: 'sbw-item' });
+        this.ico(it, icon); it.createSpan({ cls: 'sbh-grow', text: label });
+        if (key && counts[key]) it.createSpan({ cls: 'sbw-count', text: String(counts[key]) });
+        it.onclick = (e) => this.go(link, e);
+      }
+    }
+  }
+  ico(parent, name) { const s = parent.createSpan({ cls: 'sbh-ico' }); try { obsidian.setIcon(s, name); } catch (e) { /* old app */ } }
+  go(link, e) {
+    if (link === '#commands') return new CommandCenter(this.plugin).open();
+    this.app.workspace.openLinkText(link, '', !!(e && (e.ctrlKey || e.metaKey)));
   }
 }
 
@@ -924,6 +1137,11 @@ class SbToolsPlugin extends Plugin {
     try { this.registerExtensions(['xlsx', 'csv'], VIEW_SHEET); } catch (e) { console.warn('sb-tools: xlsx/csv view already registered', e); }
 
     this.addRibbonIcon('search', 'Quick menu', () => new QuickMenu(this).open());
+    this.registerView(VIEW_WORKSPACE, (leaf) => new WorkspaceView(leaf, this));
+    this.addRibbonIcon('layout-dashboard', 'Workspace panel', () => this.openWorkspace());
+    this.addRibbonIcon('terminal-square', 'AI commands', () => new CommandCenter(this).open());
+    this.addCommand({ id: 'ai-commands', name: 'AI commands (Command Center)', callback: () => new CommandCenter(this).open() });
+    this.addCommand({ id: 'open-workspace', name: 'Open the Workspace panel', callback: () => this.openWorkspace() });
     this.addCommand({ id: 'quick-menu', name: 'Quick menu (open · create · run)', callback: () => new QuickMenu(this).open() });
     this.addCommand({ id: 'new-note', name: 'New note (Inbox)', callback: () => this.create('note', '') });
     this.addCommand({ id: 'new-task', name: 'New task', callback: () => this.create('task', '') });
@@ -992,6 +1210,42 @@ class SbToolsPlugin extends Plugin {
     const f = await this.app.vault.create(path, `---\ncreated: ${today()}\n---\n# ${title}\n\n`);
     const leaf = this.app.workspace.getLeaf(newTab ? 'tab' : false);
     await leaf.openFile(f);
+  }
+
+  // ------------------------------------------------ AI commands + workspace
+  async aiCatalog() {
+    if (this._catalog) return this._catalog;
+    const out = [];
+    for (const [name, label, cat] of AI_COMMANDS) {
+      let fm = {};
+      for (const p of [`.claude/skills/${name}/SKILL.md`, `skills/${name}/SKILL.md`]) {
+        try { fm = Object.assign(frontmatterOf(await this.app.vault.adapter.read(p)), fm); } catch (e) { /* missing */ }
+      }
+      out.push({ name, label, cat, hint: fm['argument-hint'] || '', desc: shortDesc(fm.description) });
+    }
+    return (this._catalog = out);
+  }
+  matchCommands(catalog, query) {
+    const q = String(query || '').replace(/^\//, '').trim();
+    if (!q) {
+      let last = -1;
+      return catalog.slice().sort((a, b) => a.cat - b.cat).map((c) => { const h = c.cat !== last; last = c.cat; return Object.assign({}, c, { header: h }); });
+    }
+    const fz = prepareFuzzySearch(q);
+    return catalog.map((c) => ({ c, m: fz(c.label) || fz(c.name) || fz(c.desc) })).filter((x) => x.m)
+      .sort((a, b) => b.m.score - a.m.score).map((x) => Object.assign({}, x.c, { header: false }));
+  }
+  aiContext() {
+    const f = this.app.workspace.getActiveFile();
+    if (!(f instanceof TFile) || f.extension !== 'md' || f.path.startsWith(SYSTEM) || f.path === 'Home.md' || f.path === 'Board.md') return {};
+    const fm = (this.app.metadataCache.getFileCache(f) || {}).frontmatter || {};
+    const hub = (fm.type === 'project' || fm.type === 'research') ? f.basename : linkName(fm.project);
+    return { note: f.basename, hub };
+  }
+  async openWorkspace() {
+    let leaf = this.app.workspace.getLeavesOfType(VIEW_WORKSPACE)[0];
+    if (!leaf) { leaf = this.app.workspace.getLeftLeaf(false); await leaf.setViewState({ type: VIEW_WORKSPACE, active: true }); }
+    this.app.workspace.revealLeaf(leaf);
   }
 
   /** New project hub from 99 System/Templates/Project Hub.md (same placeholders /sb-new fills). */
@@ -1162,5 +1416,5 @@ class SbToolsPlugin extends Plugin {
   onunload() { if (this.interval) window.clearInterval(this.interval); }
 }
 
-SbToolsPlugin._test = { focusRank, rankFocus, nextStep, relTime, shortDate, plainLine, collectHome, isProtected, setProtected: (l) => { PROTECTED_DIRS = l; }, areaOf, parseScope, inScope, AREAS, parseConfig, dateStr, daysBetween, addDays, levels, streaks, parseCsv, parseXlsx, unzip, colIndex, colName, collectDated, activityFromVault, linkName, dueText, sanitizeName };
+SbToolsPlugin._test = { parseLastSession, prefill, frontmatterOf, shortDesc, AI_COMMANDS, focusRank, rankFocus, nextStep, relTime, shortDate, plainLine, collectHome, isProtected, setProtected: (l) => { PROTECTED_DIRS = l; }, areaOf, parseScope, inScope, AREAS, parseConfig, dateStr, daysBetween, addDays, levels, streaks, parseCsv, parseXlsx, unzip, colIndex, colName, collectDated, activityFromVault, linkName, dueText, sanitizeName };
 module.exports = SbToolsPlugin;
