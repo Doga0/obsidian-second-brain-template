@@ -20,6 +20,8 @@ Project lock (optional): an agent can be limited to one or more projects:
   (15 Tasks/<Project> / 50 Tasks/<Project>) and notes whose `project` is that hub; --include-linked also
   admits notes the hub links to directly unless they belong to another project. Anything else is
   "not found" / filtered out, and new tasks can only be created for the locked projects.
+  The vault_lock tool sets the same lock at runtime for the rest of the session. It only narrows: a lock can
+  lose projects (or include_linked) but can't gain them or be removed; restarting the server unlocks.
 """
 import datetime, hashlib, json, os, re, subprocess, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -182,7 +184,9 @@ def allowed_notes():
     owner = {n: project_owner(n, meta, hubs) for n in notes}
     ok = {n for n in notes if owner[n].casefold() in locked}
     ok |= {hub_files[p] for p in hub_files if p.casefold() in locked}
-    ok |= {n for n in notes if meta[n][0] == "moc"}  # maps stay visible (read-only for edit tools) so topics/MOC links work
+    # maps stay visible (read-only for edit tools) so topics/MOC links work, but only in the locked projects' areas
+    areas = {area_of(hub_files[p]) for p in hub_files if p.casefold() in locked}
+    ok |= {n for n in notes if meta[n][0] == "moc" and area_of(n) in areas | {"shared"}}
     if LOCK["linked"]:
         by_base = {}
         for n in notes:
@@ -194,6 +198,33 @@ def allowed_notes():
                     if not owner[n] and meta[n][0] not in ("moc", "system", "analysis"):
                         ok.add(n)
     return ok
+
+
+def t_lock(a):
+    """Lock this server to projects for the rest of the session. Narrow-only: an existing lock can be
+    narrowed (fewer projects, include_linked off) but never widened or removed; only a restart unlocks."""
+    raw = a.get("projects")
+    if isinstance(raw, str):
+        raw = re.split(r"[;,]", raw)
+    names = list(dict.fromkeys(resolve_project(p) for p in (raw or []) if str(p).strip()))
+    if not names:
+        if LOCK["projects"]:
+            return "Lock: " + ", ".join(LOCK["projects"]) + ("; linked notes included" if LOCK["linked"] else "") + "."
+        raise ValueError("projects is required (at least one project hub)")
+    linked = bool(a.get("include_linked", False))
+    if LOCK["projects"]:
+        current = {p.casefold() for p in LOCK["projects"]}
+        wider = [n for n in names if n.casefold() not in current]
+        if wider:
+            raise PermissionError("the lock can only be narrowed; these projects are outside the current lock: " + ", ".join(wider) +
+                                  ". Restart the session to unlock.")
+        if linked and not LOCK["linked"]:
+            raise PermissionError("the lock can only be narrowed; include_linked can't be turned on.")
+    LOCK["projects"] = names
+    LOCK["linked"] = linked
+    return ("Locked: " + ", ".join(names) + ("; including project-less notes the hub links to" if linked else "") +
+            ". For the rest of this session the tools only see these projects' hub folder, task folder, notes whose project "
+            "is this hub, and the maps in their area. The lock can be narrowed but not removed; restart the session to unlock.")
 
 
 def check_project(name):
@@ -652,6 +683,7 @@ TOOLS = {
     "vault_history": (t_history, 'Change over time (from git history): action=history → versions of a note (frontmatter and section changes; since/until YYYY-MM-DD); action=at → the note as it was on date; action=timeline → a project\'s decisions, task status changes, hub changes and experiments on one timeline. For questions like "why did we change this" or "what were we using last month".', S({"action": {"type": "string", "enum": ["history", "at", "timeline"]}, "note": STR, "project": STR, "date": STR, "since": STR, "until": STR}, ["action"]), True),
     "vault_list_notes": (t_list, "List of note files; narrow it with folder and scope.", S({"folder": STR}), True),
     "vault_skill": (t_skill, "Second Brain workflows (/sb-ask, /sb-brief, /sb-task …): with no name, lists them; with a name, returns that skill's instructions adapted for MCP, which you then follow. args: the command input. For clients without MCP prompts.", {"type": "object", "properties": {"name": STR, "args": STR}, "required": []}, True),
+    "vault_lock": (t_lock, "Call this when the user says 'lock to this project' or 'only access this project'. Locks the server to the given projects for the rest of the session: search, read, tasks and context return only those projects' notes; anything else is 'not found'. Narrow-only: an existing lock can't be widened or removed (a restart is needed). With empty projects it shows the current lock. include_linked: also open project-less notes the hub links to directly.", {"type": "object", "properties": {"projects": {"type": "array", "items": STR}, "include_linked": {"type": "boolean"}}, "required": []}, True),
     "vault_capture": (t_capture, "Writes a NEW note to an inbox (never changes an existing note): scope=work -> Work/00 Inbox, otherwise Personal/00 Inbox. project, if given, is written to the note's `project` field (required/automatic under a project lock).", S({"title": STR, "content": STR, "source": STR, "project": STR}, ["title", "content"]), False),
     "vault_create_task": (t_task, "Writes a NEW task card (status: todo) to Work/50 Tasks/<Project> or Personal/15 Tasks/<Project> (folder root without a project): by scope, else the project's area, else personal. priority: high|medium|low; due: YYYY-MM-DD (only if the user gave one).", S({"title": STR, "project": STR, "priority": STR, "due": STR, "description": STR, "subtasks": {"type": "array", "items": STR}}, ["title"]), False),
 }
@@ -672,7 +704,8 @@ def handle(msg):
         return {"protocolVersion": ver, "capabilities": {"tools": {"listChanged": False}, "prompts": {"listChanged": False}},
                 "serverInfo": {"name": "second-brain", "version": "1.0.0"},
                 "instructions": "An Obsidian vault with two areas, Personal/ and Work/ (scope: personal | work | all). Start with vault_context (with project for project work), then vault_search and vault_read_note; vault_index only for the full list. "
-                                "Use the write and edit tools only when the user asks; the ones that need approval return a plan without confirm=true." +
+                                "Use the write and edit tools only when the user asks; the ones that need approval return a plan without confirm=true. "
+                                "If the user asks you to lock to a project or to access only one project, call vault_lock first." +
                                 ((" This server is locked to these projects: " + ", ".join(LOCK["projects"]) +
                                   ". Other projects, tasks and notes are not visible; do not look for them.") if LOCK["projects"] else "") + missing_note()}
     if method == "ping":
